@@ -91,6 +91,30 @@ export class TypeScriptEffectSchemaRenderer extends ConvenienceRenderer {
         this.emitLine(this.importStatement("* as S", '"effect/Schema"'));
     }
 
+    /**
+     * `{ description: "…" }` — the annotations argument Effect's `Class` and
+     * `annotations` accept. `undefined` when the source carries no description,
+     * so description-free input renders exactly as before.
+     */
+    private annotationsObject(
+        description: string[] | undefined,
+    ): Sourcelike | undefined {
+        if (description === undefined) return undefined;
+
+        return [
+            '{ description: "',
+            utf16StringEscape(description.join(" ")),
+            '" }',
+        ];
+    }
+
+    private annotationsSuffix(description: string[] | undefined): Sourcelike {
+        const annotations = this.annotationsObject(description);
+        if (annotations === undefined) return "";
+
+        return [".annotations(", annotations, ")"];
+    }
+
     private typeMapTypeForProperty(p: ClassProperty): Sourcelike {
         if (!p.isOptional) {
             return this.typeMapTypeFor(p.type);
@@ -181,24 +205,33 @@ export class TypeScriptEffectSchemaRenderer extends ConvenienceRenderer {
                     `"${utf16StringEscape(jsonName)}"`,
                     ": ",
                     this.typeMapTypeForProperty(property),
+                    this.annotationsSuffix(
+                        this.descriptionForClassProperty(t, jsonName),
+                    ),
                     ",",
                 );
             });
         });
-        this.emitLine("}) {}");
+        const annotations = this.annotationsObject(this.descriptionForType(t));
+        if (annotations === undefined) {
+            this.emitLine("}) {}");
+        } else {
+            this.emitLine("}, ", annotations, ") {}");
+        }
     }
 
     private emitEnum(e: EnumType, enumName: Name): void {
         this.emittedObjects.add(enumName);
         this.ensureBlankLine();
-        this.emitDescription(this.descriptionForType(e));
+        const description = this.descriptionForType(e);
+        this.emitDescription(description);
         this.emitLine("\nexport const ", enumName, " = ", "S.Literal(");
         this.indent(() =>
             this.forEachEnumCase(e, "none", (_, jsonName) => {
                 this.emitLine('"', stringEscape(jsonName), '",');
             }),
         );
-        this.emitLine(");");
+        this.emitLine(")", this.annotationsSuffix(description), ";");
         if (!this._options.justSchema) {
             this.emitLine(
                 "export type ",
